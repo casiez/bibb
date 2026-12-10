@@ -55,9 +55,10 @@ def getDOI(title):
         print(f"Error parsing JSON response for title '{title}': {e}")
         return None
 
-    for item in result["message"]["items"]:
-        if item.get("title", [None])[0].lower() == title.lower():
-            return item.get("DOI", None)
+    # return the DOI only if there is a single match for the title (case-insensitive)
+    candidates = [item for item in result["message"]["items"] if item.get("title", [None])[0].lower() == title.lower()]
+    if len(candidates) == 1:
+        return candidates[0].get("DOI", None)
     return None
 
 
@@ -81,12 +82,18 @@ def stripCiteprocWarnings(text: str) -> str:
 
 
 class ReverseFieldOrderWriter(BibTexWriter):
+    def __init__(self, putDOIAtEnd=False):
+        super().__init__()
+        self.putDOIAtheEnd = putDOIAtEnd
+
     def _entry_to_bibtex(self, entry):
-        # Create a per-entry reverse order for fields while keeping ENTRYTYPE/ID out.
+        # Reverse fields while keeping DOI last and ENTRYTYPE/ID out.
         self.display_order = [
             key for key in reversed(list(entry.keys()))
-            if key not in ENTRY_TO_BIBTEX_IGNORE_ENTRIES
+            if key not in ENTRY_TO_BIBTEX_IGNORE_ENTRIES and not(key == "doi" and self.putDOIAtheEnd)
         ]
+        if "doi" in entry and self.putDOIAtheEnd:
+            self.display_order.append("doi")
         self.display_order_sorting = SortingStrategy.PRESERVE
         return super()._entry_to_bibtex(entry)
 
@@ -99,17 +106,17 @@ def loadBibtexAllowNonStandard(bibtex_text: str) -> BibDatabase:
     return bibtexparser.loads(bibtex_text, parser=parser)
 
 
-def dumpBibPreserveOrder(bib_db: BibDatabase) -> str:
+def dumpBibPreserveOrder(bib_db: BibDatabase, putDOIAtheEnd=False) -> str:
     """
         Dump a BibDatabase to a BibTeX string, preserving the order of entries and fields.
     """
-    writer = ReverseFieldOrderWriter()
+    writer = ReverseFieldOrderWriter(putDOIAtheEnd)
     # Keep entry order as inserted in bib_db.entries.
     writer.order_entries_by = None
     writer.indent = "  "
     return bibtexparser.dumps(bib_db, writer).strip()
 
-def getBibEntryTxt(entry, fieldsToRemove=None):
+def getBibEntryTxt(entry, doi=None, fieldsToRemove=None):
     """
         Get the BibTeX string for a single entry, preserving order.
     """
@@ -117,7 +124,9 @@ def getBibEntryTxt(entry, fieldsToRemove=None):
     bib_db.entries = [entry]
     for field in fieldsToRemove or []:
         bib_db.entries[0].pop(field, None)
-    return dumpBibPreserveOrder(bib_db)
+    if 'doi' not in bib_db.entries[0] and doi:
+        bib_db.entries[0]['doi'] = doi
+    return dumpBibPreserveOrder(bib_db, True)
 
 def cleanBibEntry(entry):
     """
@@ -152,15 +161,15 @@ def getBibFromACM(bibinfo, source_entry, fieldsToRemove=None):
         return None
 
 
-def getBibEntryFromDOI(info, entry, fieldsToRemove=None):
+def getBibEntryFromDOI(info, entry, doi, fieldsToRemove=None):
     """
         Get the BibTeX entry from ACM Digital Library info if available, otherwise return the original entry."""
     if info is not None:
         res = getBibFromACM(info, entry, fieldsToRemove=fieldsToRemove)
         if res is None:
-            res = getBibEntryTxt(entry, fieldsToRemove=fieldsToRemove)
+            res = getBibEntryTxt(entry, doi, fieldsToRemove=fieldsToRemove)
     else:
-        res = getBibEntryTxt(entry, fieldsToRemove=fieldsToRemove)
+        res = getBibEntryTxt(entry, doi, fieldsToRemove=fieldsToRemove)
     return res
 
 
@@ -209,13 +218,13 @@ def main():
         doi = entry.get('doi')
         if doi:
             info = getBibInfo(driver, doi)
-            s += getBibEntryFromDOI(info, entry, fieldsToRemove=fieldsToRemove)
+            s += getBibEntryFromDOI(info, entry, doi, fieldsToRemove=fieldsToRemove)
         else:
             title = entry.get('title')
             doi = getDOI(title) if title else None
             if doi:
                 info = getBibInfo(driver, doi)
-                s += getBibEntryFromDOI(info, entry, fieldsToRemove=fieldsToRemove)
+                s += getBibEntryFromDOI(info, entry, doi, fieldsToRemove=fieldsToRemove)
             else:
                 s += getBibEntryTxt(entry, fieldsToRemove=fieldsToRemove)
 

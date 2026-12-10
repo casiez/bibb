@@ -5,6 +5,7 @@
 
 Beautify BibTeX files in the following way:
 - main feature: replaces entries using the ones from the [ACM Digital Library (ACM DL)](https://dl.acm.org/) when they exist, otherwise keeps the original entry. It uses the entry DOI when it is available, otherwise it searches for the DOI using [CrossRef API](https://api.crossref.org/swagger-ui/index.html).
+- adds the DOI field to the entries when it is available on Crossref.
 - removes the fields specified by the user from the entries.
 - indents the entries in a consistent way.
 - removes unnecessary line breaks between the entries.
